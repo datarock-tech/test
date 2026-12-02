@@ -1,0 +1,11 @@
+# Weekly pull requests to update the pinned GitHub Actions and npm packages.
+# Review each update before merging; merging to main deploys the site.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+  - package-ecosystem: npm
+    directory: /
+    schedule: { interval: weekly }
+    open-pull-requests-limit: 5

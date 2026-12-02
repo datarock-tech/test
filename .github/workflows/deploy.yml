@@ -1,0 +1,89 @@
+# Builds the site and publishes it to GitHub Pages on every push to main.
+# One-time setup (see DEPLOYMENT.md):
+#   - Settings > Pages > Source: "GitHub Actions"
+#   - Settings > Secrets and variables > Actions > New repository secret: WEB3FORMS_ACCESS_KEY
+#   - Settings > Environments > github-pages: allow deployments from "main" only
+#
+# Actions are pinned to full commit SHAs (supply-chain protection). Comments show the release.
+name: Deploy website
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# Least privilege: nothing can write to the repository from this workflow.
+permissions:
+  contents: read
+
+# Never run two deployments at once; let an in-progress deployment finish.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false   # don't leave a GitHub token on the build machine
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Check the Web3Forms key is configured, valid, and not committed
+        env:
+          KEY: ${{ secrets.WEB3FORMS_ACCESS_KEY }}
+        run: |
+          if [ -z "$KEY" ]; then
+            echo "::error::Add the WEB3FORMS_ACCESS_KEY repository secret (Settings > Secrets and variables > Actions)."
+            exit 1
+          fi
+          if ! printf '%s' "$KEY" | grep -Eq '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'; then
+            echo "::error::WEB3FORMS_ACCESS_KEY doesn't look like a Web3Forms access key."
+            exit 1
+          fi
+          # Only file names are printed, never the key itself.
+          if git grep -I -l -F -e "$KEY" -- . ; then
+            echo "::error::The Web3Forms key is committed in the files listed above. Remove it, then create a new key in Web3Forms and update the secret."
+            exit 1
+          fi
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Build static site
+        env:
+          NEXT_TELEMETRY_DISABLED: 1
+          NEXT_PUBLIC_SITE_URL: https://www.datarocktech.com
+          NEXT_PUBLIC_WEB3FORMS_ACCESS_KEY: ${{ secrets.WEB3FORMS_ACCESS_KEY }}
+        run: npm run build
+
+      - name: Upload site
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: out
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write      # publish to GitHub Pages
+      id-token: write   # prove the deployment came from this workflow
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Configure Pages
+        uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+
+      - name: Deploy
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
